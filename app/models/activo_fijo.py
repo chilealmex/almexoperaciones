@@ -31,8 +31,8 @@ class ActivoFijo(db.Model):
     descripcion = db.Column(db.String(255), nullable=True)
     categoria = db.Column(db.String(80), nullable=True)
     fecha_compra = db.Column(db.Date, nullable=False)
-    valor_compra = db.Column(db.Integer, nullable=False)  # CLP
-    valor_residual = db.Column(db.Integer, default=0, nullable=False)
+    valor_compra = db.Column(db.BigInteger, nullable=False)  # CLP
+    valor_residual = db.Column(db.BigInteger, default=0, nullable=False)
     vida_util_meses = db.Column(db.Integer, nullable=False)
     ubicacion = db.Column(db.String(150), nullable=True)
     responsable_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=True)

@@ -56,7 +56,7 @@ class Importacion(db.Model):
     imp = db.Column(db.String(30), nullable=True)
     proveedor_nombre = db.Column(db.String(150), nullable=True)
     oc = db.Column(db.String(30), nullable=True)
-    monto = db.Column(db.Integer, nullable=False, default=0)  # monto guía, CLP
+    monto = db.Column(db.BigInteger, nullable=False, default=0)  # monto guía, CLP
     agencia = db.Column(db.String(100), nullable=True)
     tipo_saldo = db.Column(db.String(12), nullable=False, default="a_favor")
     saldo_agencia = db.Column(db.Integer, nullable=False, default=0)
@@ -66,7 +66,7 @@ class Importacion(db.Model):
     estado = db.Column(db.String(15), nullable=False, default="pendiente")
 
     # Resumen de costeo, recalculado por app.utils.importaciones_calculo.recalcular()
-    costeo_valor = db.Column(db.Integer, nullable=False, default=0)
+    costeo_valor = db.Column(db.BigInteger, nullable=False, default=0)
     costeo_suma = db.Column(db.Integer, nullable=False, default=0)
     costeo_diferencia = db.Column(db.Integer, nullable=False, default=0)
 
@@ -146,10 +146,10 @@ class ImportacionGrupoMeta(db.Model):
     tipo = db.Column(db.String(25), nullable=False)
 
     cbte = db.Column(db.String(30), nullable=True)
-    saldo_anterior_monto = db.Column(db.Integer, nullable=False, default=0)
+    saldo_anterior_monto = db.Column(db.BigInteger, nullable=False, default=0)
     saldo_nuevo_tipo = db.Column(db.String(12), nullable=False, default="a_favor")
     saldo_nuevo_cuenta = db.Column(db.String(120), nullable=True)
-    saldo_nuevo_monto = db.Column(db.Integer, nullable=False, default=0)
+    saldo_nuevo_monto = db.Column(db.BigInteger, nullable=False, default=0)
     monto_usd = db.Column(db.Float, nullable=False, default=0)
     tipo_cambio = db.Column(db.Float, nullable=False, default=0)
     proveedor = db.Column(db.String(150), nullable=True)
@@ -175,7 +175,7 @@ class DinRegistro(db.Model):
     oc = db.Column(db.String(30), nullable=True)
     agencia = db.Column(db.String(100), nullable=True)
     n_doc_agencia = db.Column(db.String(30), nullable=True)
-    monto_doc_agencia = db.Column(db.Integer, nullable=False, default=0)
+    monto_doc_agencia = db.Column(db.BigInteger, nullable=False, default=0)
     proveedor = db.Column(db.String(150), nullable=True)
     n_invoice = db.Column(db.String(40), nullable=True)
     estado = db.Column(db.String(15), nullable=False, default="pendiente")
@@ -185,8 +185,8 @@ class DinRegistro(db.Model):
     folio = db.Column(db.String(30), nullable=True)
     fecha_pago = db.Column(db.Date, nullable=True)
     vcto = db.Column(db.Date, nullable=True)
-    advalorem = db.Column(db.Integer, nullable=False, default=0)
-    total_pagado = db.Column(db.Integer, nullable=False, default=0)
+    advalorem = db.Column(db.BigInteger, nullable=False, default=0)
+    total_pagado = db.Column(db.BigInteger, nullable=False, default=0)
     creado_en = db.Column(db.DateTime, server_default=db.func.now())
 
     def __repr__(self):

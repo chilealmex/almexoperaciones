@@ -20,7 +20,7 @@ class ArriendoSalida(db.Model):
     fecha_inicio = db.Column(db.Date, nullable=False)
     fecha_termino_prevista = db.Column(db.Date, nullable=False)
     fecha_devolucion_real = db.Column(db.Date, nullable=True)
-    monto_periodo = db.Column(db.Integer, nullable=False)  # CLP
+    monto_periodo = db.Column(db.BigInteger, nullable=False)  # CLP
     periodicidad = db.Column(db.String(10), default="mensual", nullable=False)
     condiciones = db.Column(db.Text, nullable=True)
     creado_en = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
@@ -64,7 +64,7 @@ class FacturacionArriendoSalida(db.Model):
         db.Integer, db.ForeignKey("arriendos_salida.id"), nullable=False
     )
     periodo = db.Column(db.String(7), nullable=False)  # "YYYY-MM"
-    monto = db.Column(db.Integer, nullable=False)
+    monto = db.Column(db.BigInteger, nullable=False)
     numero_documento = db.Column(db.String(50), nullable=True)
     estado_pago = db.Column(db.String(10), default="pendiente", nullable=False)
     fecha_pago = db.Column(db.Date, nullable=True)
@@ -86,7 +86,7 @@ class ArriendoEntrada(db.Model):
     numero_contrato = db.Column(db.String(50), nullable=True)
     fecha_inicio = db.Column(db.Date, nullable=False)
     fecha_termino = db.Column(db.Date, nullable=False)
-    monto_periodo = db.Column(db.Integer, nullable=False)
+    monto_periodo = db.Column(db.BigInteger, nullable=False)
     periodicidad = db.Column(db.String(10), default="mensual", nullable=False)
     dias_alerta_vencimiento = db.Column(db.Integer, default=30, nullable=False)
     ubicacion_uso = db.Column(db.String(150), nullable=True)
@@ -126,7 +126,7 @@ class PagoArriendoEntrada(db.Model):
         db.Integer, db.ForeignKey("arriendos_entrada.id"), nullable=False
     )
     periodo = db.Column(db.String(7), nullable=False)
-    monto = db.Column(db.Integer, nullable=False)
+    monto = db.Column(db.BigInteger, nullable=False)
     fecha_pago_programada = db.Column(db.Date, nullable=False)
     fecha_pago_real = db.Column(db.Date, nullable=True)
     estado_pago = db.Column(db.String(10), default="pendiente", nullable=False)

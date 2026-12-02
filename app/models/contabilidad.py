@@ -28,7 +28,7 @@ class ProvisionIngreso(db.Model):
     mes_ano = db.Column(db.Date, nullable=False)
     cbte_prov = db.Column(db.String(30), nullable=False)
     ot = db.Column(db.String(30), nullable=False)
-    monto_provision = db.Column(db.Integer, nullable=False, default=0)
+    monto_provision = db.Column(db.BigInteger, nullable=False, default=0)
     cliente = db.Column(db.String(200), nullable=True)
     centro_costos = db.Column(db.String(60), nullable=True)
     rut = db.Column(db.String(20), nullable=True)
@@ -98,7 +98,7 @@ class ReversaProvision(db.Model):
         db.Integer, db.ForeignKey("provisiones_ingreso.id"), nullable=False, index=True
     )
 
-    monto = db.Column(db.Integer, nullable=False, default=0)
+    monto = db.Column(db.BigInteger, nullable=False, default=0)
     # Texto y no fecha, igual que antes: lo que ya está cargado viene escrito
     # de varias formas ("09.2026", "may-26") y convertirlo perdería lo que no
     # calce. La pantalla lo normaliza al escribirlo nuevo.
