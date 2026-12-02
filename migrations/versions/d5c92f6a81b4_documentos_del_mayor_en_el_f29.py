@@ -6,14 +6,21 @@ factura por factura: en julio de 2026 la diferencia del código 502 resultó ser
 una sola, la 5804 por 1.473.479.
 
 Revision ID: d5c92f6a81b4
-Revises: c4a81e5d9307
+Revises: e1f4b7a92c36
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "d5c92f6a81b4"
-down_revision = "c4a81e5d9307"
+# Cuelga de los montos en bigint y no de c4a81e5d9307, que es de donde salió.
+# Las dos migraciones nacieron en paralelo —esta agrega f29_documentos, aquella
+# agranda los montos en pesos— y con las dos colgando de la misma revisión el
+# historial quedaba con dos cabezas: "flask db upgrade" se niega a correr y el
+# despliegue queda a medio aplicar. Esta nunca se aplicó en ninguna base, así
+# que recolgarla no rompe nada; la otra ya está en producción, de modo que el
+# orden tiene que ser ése.
+down_revision = "e1f4b7a92c36"
 branch_labels = None
 depends_on = None
 
