@@ -15,7 +15,14 @@ import re
 from pathlib import Path
 
 _RE_REVISION = re.compile(r"^revision\s*=\s*[\"'](\w+)[\"']", re.M)
-_RE_ANTERIOR = re.compile(r"^down_revision\s*=\s*[\"'](\w+)[\"']", re.M)
+# Lo que hay a la derecha de down_revision, sea una cadena o una tupla. Alembic
+# permite que una migración de unión declare VARIAS anteriores —así se juntan
+# dos ramas que salieron del mismo punto— y leyendo sólo la primera cadena esa
+# migración quedaba sin padres: se contaba como una cabeza más y el chequeo
+# informaba tres cabezas donde había una. Al revés es peor, porque las dos que
+# la unión ya cerró se seguían contando como abiertas.
+_RE_ANTERIOR = re.compile(r"^down_revision\s*=\s*(.+?)\s*$", re.M)
+_RE_UNA_REVISION = re.compile(r"[\"'](\w+)[\"']")
 
 
 def _carpeta_de_migraciones() -> Path:
@@ -23,7 +30,11 @@ def _carpeta_de_migraciones() -> Path:
 
 
 def cadena_de_migraciones(carpeta=None) -> dict:
-    """Lee las migraciones del proyecto: {revisión: revisión anterior}."""
+    """Lee las migraciones del proyecto: {revisión: [revisiones anteriores]}.
+
+    La lista casi siempre trae una sola, pero una migración de unión declara
+    dos: es la que junta dos ramas que salieron del mismo punto.
+    """
     carpeta = Path(carpeta) if carpeta else _carpeta_de_migraciones()
     cadena = {}
     if not carpeta.is_dir():
@@ -34,7 +45,9 @@ def cadena_de_migraciones(carpeta=None) -> dict:
         if not revision:
             continue
         anterior = _RE_ANTERIOR.search(texto)
-        cadena[revision.group(1)] = anterior.group(1) if anterior else None
+        cadena[revision.group(1)] = (
+            _RE_UNA_REVISION.findall(anterior.group(1)) if anterior else []
+        )
     return cadena
 
 
@@ -46,7 +59,7 @@ def revision_del_codigo(carpeta=None):
     verlo en la pantalla de estado antes de que reviente el despliegue.
     """
     cadena = cadena_de_migraciones(carpeta)
-    anteriores = {anterior for anterior in cadena.values() if anterior}
+    anteriores = {anterior for padres in cadena.values() for anterior in padres}
     cabezas = sorted(revision for revision in cadena if revision not in anteriores)
     if len(cabezas) == 1:
         return cabezas[0]
@@ -54,12 +67,21 @@ def revision_del_codigo(carpeta=None):
 
 
 def _linaje(cadena, revision) -> list:
-    """De una revisión hacia atrás hasta la raíz, ella incluida."""
-    linaje, actual, vistas = [], revision, set()
-    while actual and actual not in vistas:
+    """De una revisión hacia atrás hasta la raíz, ella incluida.
+
+    Una migración de unión tiene dos anteriores, así que se recorren las dos:
+    el linaje de una revisión posterior a la unión incluye todo lo que traían
+    las dos ramas. Con una sola anterior —el caso de siempre— el recorrido es
+    el mismo de antes.
+    """
+    linaje, pendientes, vistas = [], [revision], set()
+    while pendientes:
+        actual = pendientes.pop(0)
+        if not actual or actual in vistas:
+            continue
         vistas.add(actual)
         linaje.append(actual)
-        actual = cadena.get(actual)
+        pendientes.extend(cadena.get(actual) or [])
     return linaje
 
 

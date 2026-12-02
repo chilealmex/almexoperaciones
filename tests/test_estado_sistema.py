@@ -15,9 +15,18 @@ from tests.conftest import login
 
 
 def _migraciones(tmp_path, cadena):
-    """Escribe migraciones de mentira con la cadena pedida: {revisión: anterior}."""
+    """Escribe migraciones de mentira con la cadena pedida: {revisión: anterior}.
+
+    El anterior puede ser None (la raíz), una revisión, o una tupla de dos, que
+    es como Alembic escribe una migración de unión.
+    """
     for revision, anterior in cadena.items():
-        anterior_txt = f'"{anterior}"' if anterior else "None"
+        if anterior is None:
+            anterior_txt = "None"
+        elif isinstance(anterior, (tuple, list)):
+            anterior_txt = "(" + ", ".join(f'"{a}"' for a in anterior) + ")"
+        else:
+            anterior_txt = f'"{anterior}"' 
         (tmp_path / f"{revision}_x.py").write_text(
             f'revision = "{revision}"\ndown_revision = {anterior_txt}\n', encoding="utf-8"
         )
@@ -28,8 +37,10 @@ def _migraciones(tmp_path, cadena):
 
 
 def test_la_cadena_se_lee_de_los_archivos(tmp_path):
+    # Cada revisión trae la LISTA de sus anteriores: casi siempre una, pero una
+    # migración de unión declara dos.
     _migraciones(tmp_path, {"aaa": None, "bbb": "aaa", "ccc": "bbb"})
-    assert cadena_de_migraciones(tmp_path) == {"aaa": None, "bbb": "aaa", "ccc": "bbb"}
+    assert cadena_de_migraciones(tmp_path) == {"aaa": [], "bbb": ["aaa"], "ccc": ["bbb"]}
 
 
 def test_la_revision_del_codigo_es_la_ultima_de_la_cadena(tmp_path):
@@ -223,3 +234,43 @@ class _BaseRota(_BaseFalsa):
     def __init__(self, mensaje):
         super().__init__(mensaje)
         self.session = _SesionRota(mensaje)
+
+
+# --- Migraciones de unión: una revisión con DOS anteriores ---
+#
+# Alembic las permite y así se juntan dos ramas que salieron del mismo punto.
+# El lector sólo entendía un down_revision con un valor, así que la unión
+# quedaba sin padres: se contaba como una cabeza más y las dos que acababa de
+# cerrar seguían contándose como abiertas. El chequeo informaba tres cabezas
+# donde había una, que es peor que no tener chequeo.
+
+
+def test_una_migracion_de_union_se_lee_con_sus_dos_anteriores(tmp_path):
+    _migraciones(tmp_path, {"aaa": None, "bbb": "aaa", "ccc": "aaa", "ddd": ("bbb", "ccc")})
+
+    assert cadena_de_migraciones(tmp_path)["ddd"] == ["bbb", "ccc"]
+
+
+def test_la_union_deja_una_sola_cabeza(tmp_path):
+    """Es para lo que existe: cerrar las dos ramas en una."""
+    _migraciones(tmp_path, {"aaa": None, "bbb": "aaa", "ccc": "aaa", "ddd": ("bbb", "ccc")})
+
+    assert revision_del_codigo(tmp_path) == "ddd"
+
+
+def test_sin_la_union_las_dos_ramas_siguen_abiertas(tmp_path):
+    """El contraste: lo mismo pero sin la unión son dos cabezas de verdad."""
+    _migraciones(tmp_path, {"aaa": None, "bbb": "aaa", "ccc": "aaa"})
+
+    assert sorted(revision_del_codigo(tmp_path)) == ["bbb", "ccc"]
+
+
+def test_el_linaje_de_una_union_incluye_las_dos_ramas(tmp_path):
+    """Lo que le falta a la base para ponerse al día son las dos ramas, no una."""
+    from app.utils.estado_sistema import _linaje
+
+    cadena = cadena_de_migraciones(
+        _migraciones(tmp_path, {"aaa": None, "bbb": "aaa", "ccc": "aaa", "ddd": ("bbb", "ccc")})
+    )
+
+    assert sorted(_linaje(cadena, "ddd")) == ["aaa", "bbb", "ccc", "ddd"]
