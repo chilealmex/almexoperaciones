@@ -1737,3 +1737,92 @@ def _fila_con(cuerpo, aguja):
     pos = cuerpo.index(aguja)
     inicio = cuerpo.rindex("<tr", 0, pos)
     return cuerpo[inicio:cuerpo.index("</tr>", pos)]
+
+
+# --- Las cerradas se pliegan dentro de su mes ------------------------------
+#
+# Lo que pidió la usuaria: "cuando estén cerradas en el estado, debería
+# ocultarse, dentro del mes como cerrada, y las abiertas debería mostrarlas
+# porque son las que están pendientes". Octubre tenía diecinueve cerradas y
+# dos en curso, veintiuna filas iguales, y encontrar las dos que faltan por
+# trabajar obligaba a leerlas una por una.
+
+
+def _mes(anio=2026, mes=10):
+    from datetime import date
+
+    return date(anio, mes, 1)
+
+
+def test_las_cerradas_del_mes_llegan_plegadas_y_las_abiertas_no(client, usuario_admin, empresa, db):
+    _crear_costeo(db, empresa, n_importacion="ABIERTA-1", estado="en_proceso", mes_cierre=_mes())
+    _crear_costeo(db, empresa, n_importacion="CERRADA-1", estado="cerrado", mes_cierre=_mes())
+    login(client, "admin@test.cl")
+
+    texto = client.get("/importaciones/costeo-detallado").get_data(as_text=True)
+
+    fila_abierta = texto[texto.find("ABIERTA-1") - 700:texto.find("ABIERTA-1")]
+    fila_cerrada = texto[texto.find("CERRADA-1") - 700:texto.find("CERRADA-1")]
+    # La abierta cuelga del mes y se ve; la cerrada cuelga del subgrupo y llega oculta.
+    assert 'data-de="mes-2026-10"' in fila_abierta
+    assert 'data-de="cerradas-2026-10"' in fila_cerrada
+    assert "hidden" in fila_cerrada.split("<tr")[-1]
+
+
+def test_hay_una_fila_para_destapar_las_cerradas(client, usuario_admin, empresa, db):
+    _crear_costeo(db, empresa, n_importacion="CERRADA-1", estado="cerrado", mes_cierre=_mes())
+    _crear_costeo(db, empresa, n_importacion="CERRADA-2", estado="cerrado", mes_cierre=_mes())
+    login(client, "admin@test.cl")
+
+    texto = client.get("/importaciones/costeo-detallado").get_data(as_text=True)
+
+    # Plegadas, pero no escondidas sin aviso: se dice cuántas son y se abren.
+    assert 'data-abre="cerradas-2026-10"' in texto
+    assert 'aria-expanded="false"' in texto
+    assert "2 cerradas en Octubre" in texto
+
+
+def test_el_mes_dice_cuantas_quedan_por_cerrar(client, usuario_admin, empresa, db):
+    """El conteo del mes era el total; servía de poco teniéndolas plegadas."""
+    _crear_costeo(db, empresa, n_importacion="ABIERTA-1", estado="en_proceso", mes_cierre=_mes())
+    _crear_costeo(db, empresa, n_importacion="ABIERTA-2", estado="pendiente", mes_cierre=_mes())
+    _crear_costeo(db, empresa, n_importacion="CERRADA-1", estado="cerrado", mes_cierre=_mes())
+    login(client, "admin@test.cl")
+
+    texto = client.get("/importaciones/costeo-detallado").get_data(as_text=True)
+
+    assert "2 por cerrar" in texto
+    assert "1 cerrada" in texto
+
+
+def test_un_mes_sin_cerradas_no_trae_la_fila_de_plegado(client, usuario_admin, empresa, db):
+    _crear_costeo(db, empresa, n_importacion="ABIERTA-1", estado="en_proceso", mes_cierre=_mes())
+    login(client, "admin@test.cl")
+
+    texto = client.get("/importaciones/costeo-detallado").get_data(as_text=True)
+
+    assert "cerradas-2026-10" not in texto
+    assert "0 cerradas" not in texto
+
+
+def test_pendiente_cuenta_como_abierta(client, usuario_admin, empresa, db):
+    """Pendiente es trabajo por hacer, igual que en curso: no se pliega."""
+    _crear_costeo(db, empresa, n_importacion="PEND-1", estado="pendiente", mes_cierre=_mes())
+    login(client, "admin@test.cl")
+
+    texto = client.get("/importaciones/costeo-detallado").get_data(as_text=True)
+
+    fila = texto[texto.find("PEND-1") - 700:texto.find("PEND-1")]
+    assert 'data-de="mes-2026-10"' in fila
+
+
+def test_cada_mes_pliega_las_suyas(client, usuario_admin, empresa, db):
+    """Con un solo subgrupo para todo el año, abrir octubre destapaba septiembre."""
+    _crear_costeo(db, empresa, n_importacion="OCT-C", estado="cerrado", mes_cierre=_mes(mes=10))
+    _crear_costeo(db, empresa, n_importacion="SEP-C", estado="cerrado", mes_cierre=_mes(mes=9))
+    login(client, "admin@test.cl")
+
+    texto = client.get("/importaciones/costeo-detallado").get_data(as_text=True)
+
+    assert 'data-abre="cerradas-2026-10"' in texto
+    assert 'data-abre="cerradas-2026-9"' in texto

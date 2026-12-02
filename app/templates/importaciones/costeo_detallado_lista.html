@@ -88,11 +88,31 @@
           aria-expanded="true" {{ 'hidden' if not anio_abierto }} role="button" tabindex="0">
         <td colspan="12" class="ps-4">
           <span class="chevron-grupo">▾</span>{{ m.etiqueta }}
-          <span class="text-muted small ms-2">{{ m.filas|length }}</span>
+          <span class="text-muted small ms-2">
+            {{ m.abiertas|length }} por cerrar{% if m.cerradas %} · {{ m.cerradas|length }} cerrada{{ 's' if m.cerradas|length != 1 }}{% endif %}
+          </span>
         </td>
       </tr>
-      {% for fila in m.filas %}
-      <tr data-de="mes-{{ anio.anio or 'sin-fecha' }}-{{ m.numero or 'sin-mes' }}" {{ 'hidden' if not anio_abierto }}>
+      {# Dentro del mes van primero las que siguen abiertas, que son las que
+         queda por trabajar, y después las cerradas detrás de su propia fila,
+         plegadas. Un mes con diecinueve cerradas y dos en curso mostraba
+         veintiuna filas iguales y había que leerlas una por una. #}
+      {% set grupo_mes = 'mes-' ~ (anio.anio or 'sin-fecha') ~ '-' ~ (m.numero or 'sin-mes') %}
+      {% set grupo_cerradas = 'cerradas-' ~ (anio.anio or 'sin-fecha') ~ '-' ~ (m.numero or 'sin-mes') %}
+      {% for grupo, oculta, filas_del_bloque in [
+             (grupo_mes, not anio_abierto, m.abiertas),
+             (grupo_cerradas, true, m.cerradas)] %}
+      {% if loop.last and m.cerradas %}
+      <tr class="fila-mes grupo-plegable" data-abre="{{ grupo_cerradas }}" data-de="{{ grupo_mes }}"
+          aria-expanded="false" {{ 'hidden' if not anio_abierto }} role="button" tabindex="0">
+        <td colspan="12" class="ps-5 text-muted small">
+          <span class="chevron-grupo">▾</span>
+          🔒 {{ m.cerradas|length }} cerrada{{ 's' if m.cerradas|length != 1 }} en {{ m.etiqueta }}
+        </td>
+      </tr>
+      {% endif %}
+      {% for fila in filas_del_bloque %}
+      <tr data-de="{{ grupo }}" {{ 'hidden' if oculta }}>
         <td class="fw-semibold ps-4"><a href="{{ url_for('importaciones.ver_costeo_detallado', costeo_id=fila.costeo.id) }}">{{ fila.costeo.n_importacion or '—' }}</a></td>
         <td class="text-nowrap">{{ fila.costeo.fecha_llegada|fecha if fila.costeo.fecha_llegada else '—' }}</td>
         <td class="celda-recortada" title="{{ fila.costeo.proveedor or '' }}">{{ fila.costeo.proveedor or '—' }}</td>
@@ -150,6 +170,7 @@
       </tr>
       {% endfor %}
       {% endfor %}
+      {% endfor %}
       {% else %}
       <tr><td colspan="12" class="text-center text-muted">Aún no hay costeos registrados.</td></tr>
       {% endfor %}
@@ -176,22 +197,25 @@
       return tabla.querySelectorAll('[data-de="' + clave + '"]');
     }
 
-    function alternar(cabecera) {
-      var clave = cabecera.dataset.abre;
-      var abierto = cabecera.getAttribute('aria-expanded') === 'true';
-      cabecera.setAttribute('aria-expanded', abierto ? 'false' : 'true');
+    // Muestra u oculta un grupo entero, bajando por los que cuelgan de él.
+    // Cada subgrupo conserva lo suyo: si las cerradas de un mes estaban
+    // plegadas, abrir el año vuelve a mostrar el mes pero NO las destapa. Sin
+    // esto, abrir un año desplegaba las diecinueve cerradas de cada mes, que
+    // es justo lo que se quiere tener guardado.
+    function mostrar(clave, visible) {
       hijas(clave).forEach(function (fila) {
-        fila.hidden = abierto;
-        // Al cerrar un año se cierran también los meses que colgaban de él;
-        // si no, al reabrirlo aparecerían las filas de meses que estaban
-        // plegados y sus documentos quedarían escondidos sin aviso.
-        if (abierto && fila.dataset.abre) {
-          fila.setAttribute('aria-expanded', 'true');
-          hijas(fila.dataset.abre).forEach(function (nieta) { nieta.hidden = true; });
-        } else if (!abierto && fila.dataset.abre) {
-          hijas(fila.dataset.abre).forEach(function (nieta) { nieta.hidden = false; });
+        fila.hidden = !visible;
+        if (fila.dataset.abre) {
+          var abierta = fila.getAttribute('aria-expanded') === 'true';
+          mostrar(fila.dataset.abre, visible && abierta);
         }
       });
+    }
+
+    function alternar(cabecera) {
+      var abierto = cabecera.getAttribute('aria-expanded') === 'true';
+      cabecera.setAttribute('aria-expanded', abierto ? 'false' : 'true');
+      mostrar(cabecera.dataset.abre, !abierto);
     }
 
     tabla.querySelectorAll('.grupo-plegable').forEach(function (cabecera) {

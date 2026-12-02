@@ -1081,10 +1081,19 @@ def _agrupar_por_anio_y_mes(resumen):
             [None] if None in meses_del_anio else []
         ):
             filas = meses_del_anio[mes]
+            # Dentro del mes, las cerradas se guardan aparte. Un mes con
+            # diecinueve costeos cerrados y dos en curso mostraba veintiuna
+            # filas iguales y había que leerlas una por una para encontrar las
+            # dos que faltan por trabajar. Lo cerrado ya no se toca: queda a un
+            # clic, no a la vista.
+            abiertas = [f for f in filas if f["costeo"].estado != "cerrado"]
+            cerradas = [f for f in filas if f["costeo"].estado == "cerrado"]
             meses.append({
                 "numero": mes,
                 "etiqueta": MESES_ES[mes - 1] if mes else SIN_FECHA,
                 "filas": filas,
+                "abiertas": abiertas,
+                "cerradas": cerradas,
                 "total": sum(f["costo_total_clp"] for f in filas),
             })
         anios.append({
