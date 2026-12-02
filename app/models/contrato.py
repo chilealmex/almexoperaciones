@@ -17,7 +17,7 @@ class ContratoCliente(db.Model):
     objeto = db.Column(db.String(255), nullable=False)
     fecha_inicio = db.Column(db.Date, nullable=False)
     fecha_termino = db.Column(db.Date, nullable=False)
-    monto = db.Column(db.Integer, nullable=False)  # CLP
+    monto = db.Column(db.BigInteger, nullable=False)  # CLP
     moneda = db.Column(db.String(3), default="CLP", nullable=False)
     periodicidad_pago = db.Column(db.String(10), default="unico", nullable=False)
     dias_alerta_vencimiento = db.Column(db.Integer, default=30, nullable=False)

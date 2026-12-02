@@ -56,7 +56,7 @@ class CosteoImportacion(db.Model):
     # --- Control DIN de esta importación (antes era un submódulo aparte) ---
     din_agencia = db.Column(db.String(100), nullable=True)
     din_n_doc_agencia = db.Column(db.String(40), nullable=True)
-    din_monto_doc_agencia = db.Column(db.Integer, nullable=True)
+    din_monto_doc_agencia = db.Column(db.BigInteger, nullable=True)
     din_n_invoice = db.Column(db.String(40), nullable=True)
     din_estado = db.Column(db.String(15), nullable=True)
     din_rut = db.Column(db.String(20), nullable=True)
@@ -65,8 +65,8 @@ class CosteoImportacion(db.Model):
     din_folio = db.Column(db.String(30), nullable=True)
     din_fecha_pago = db.Column(db.Date, nullable=True)
     din_vcto = db.Column(db.Date, nullable=True)
-    din_advalorem_clp = db.Column(db.Integer, nullable=True)
-    din_total_pagado = db.Column(db.Integer, nullable=True)
+    din_advalorem_clp = db.Column(db.BigInteger, nullable=True)
+    din_total_pagado = db.Column(db.BigInteger, nullable=True)
 
     creado_en = db.Column(db.DateTime, server_default=db.func.now())
     actualizado_en = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now())
@@ -120,7 +120,7 @@ class CosteoImportacionDocumento(db.Model):
     nro_doc = db.Column(db.String(40), nullable=True)
     valor_tc = db.Column(db.Float, nullable=True)
     valor_total_inv = db.Column(db.Float, nullable=True)
-    valor_clp = db.Column(db.Integer, nullable=False, default=0)
+    valor_clp = db.Column(db.BigInteger, nullable=False, default=0)
 
     costeo = db.relationship("CosteoImportacion", back_populates="documentos")
 
@@ -140,7 +140,7 @@ class CosteoImportacionGastoInterno(db.Model):
     orden = db.Column(db.Integer, nullable=False, default=0)
 
     nro_doc = db.Column(db.String(40), nullable=True)
-    valor_clp = db.Column(db.Integer, nullable=False, default=0)
+    valor_clp = db.Column(db.BigInteger, nullable=False, default=0)
 
     costeo = db.relationship("CosteoImportacion", back_populates="gastos_internos")
 
@@ -183,21 +183,21 @@ class CosteoImportacionProducto(db.Model):
     tiene_ad_valorem = db.Column(db.String(3), nullable=False, default="SI")
     # Monto de ad valorem escrito a mano. Si viene vacío se calcula como
     # CIF x tasa; sirve para cuando la DIN trae un monto distinto al teórico.
-    ad_valorem_manual_clp = db.Column(db.Integer, nullable=True)
+    ad_valorem_manual_clp = db.Column(db.BigInteger, nullable=True)
 
     # --- Prorrateo calculado por recalcular() (columnas I:U de la planilla) ---
     exw_moneda = db.Column(db.Float, nullable=False, default=0)
     porcentaje = db.Column(db.Float, nullable=False, default=0)
-    exw_clp = db.Column(db.Integer, nullable=False, default=0)
-    crating_clp = db.Column(db.Integer, nullable=False, default=0)
-    flete_clp = db.Column(db.Integer, nullable=False, default=0)
-    seguro_clp = db.Column(db.Integer, nullable=False, default=0)
-    cif_clp = db.Column(db.Integer, nullable=False, default=0)
-    ad_valorem_clp = db.Column(db.Integer, nullable=False, default=0)
-    gastos_internos_clp = db.Column(db.Integer, nullable=False, default=0)
-    costo_total_clp = db.Column(db.Integer, nullable=False, default=0)
-    costo_unitario_inicial_clp = db.Column(db.Integer, nullable=False, default=0)
-    costo_unitario_final_clp = db.Column(db.Integer, nullable=False, default=0)
+    exw_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    crating_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    flete_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    seguro_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    cif_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    ad_valorem_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    gastos_internos_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    costo_total_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    costo_unitario_inicial_clp = db.Column(db.BigInteger, nullable=False, default=0)
+    costo_unitario_final_clp = db.Column(db.BigInteger, nullable=False, default=0)
     impacto_pct = db.Column(db.Float, nullable=False, default=0)
 
     costeo = db.relationship("CosteoImportacion", back_populates="productos")
