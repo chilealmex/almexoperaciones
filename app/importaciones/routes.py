@@ -116,6 +116,46 @@ def _crear_importacion_completa(**kwargs):
     return importacion
 
 
+def _otra_importacion_con_el_mismo_pei(pei, excepto_id=None):
+    """Otra importación de la empresa con ese mismo N° PEI, si la hay.
+
+    El PEI es el identificador de la importación: así la nombran adentro y así
+    la busca la agencia. Dos filas con el mismo PEI no son dos importaciones,
+    es la misma cargada dos veces —y pasa sin querer, con dos clics seguidos
+    en Guardar o volviendo a crearla porque no se vio que ya estaba.
+
+    Sin PEI no se compara. Una importación recién generada desde el costeo
+    todavía no lo tiene —se pide en el paso siguiente— y dos de esas no son
+    duplicadas; bloquearlas impediría generar la segunda cuadratura del día.
+
+    Se compara sin espacios de sobra ni mayúsculas: "76 " y "76" son el mismo
+    número escrito con el dedo torcido.
+    """
+    clave = (pei or "").strip().upper()
+    if not clave:
+        return None
+    consulta = Importacion.query.filter(
+        Importacion.empresa_id == _empresa_id(),
+        db.func.upper(db.func.trim(Importacion.pei)) == clave,
+    )
+    if excepto_id is not None:
+        consulta = consulta.filter(Importacion.id != excepto_id)
+    return consulta.first()
+
+
+def _avisar_pei_repetido(form, repetida):
+    """Deja el error en el campo y no como un flash suelto.
+
+    El formulario trae catorce campos: un aviso arriba obliga a buscar cuál es
+    el que está mal.
+    """
+    form.pei.errors = list(form.pei.errors) + [
+        f"Ya existe una importación con el PEI {repetida.pei}"
+        f"{' — ' + repetida.proveedor_nombre if repetida.proveedor_nombre else ''}. "
+        "Si es la misma, ábrela y edítala en vez de crear otra."
+    ]
+
+
 def _agencias_disponibles():
     filas = (
         db.session.query(Importacion.agencia)
@@ -280,7 +320,10 @@ def resumen():
 @require_permission("importaciones", "editar")
 def nueva_importacion():
     form = ImportacionForm()
-    if form.validate_on_submit():
+    repetida = _otra_importacion_con_el_mismo_pei(form.pei.data) if form.is_submitted() else None
+    if repetida:
+        _avisar_pei_repetido(form, repetida)
+    elif form.validate_on_submit():
         nombre_proveedor = form.proveedor_nombre.data.strip() if form.proveedor_nombre.data else None
         _asegurar_proveedor_en_catalogo(nombre_proveedor)
         importacion = _crear_importacion_completa(
@@ -317,7 +360,13 @@ def editar_importacion(importacion_id):
     importacion = _get_importacion_or_404(importacion_id)
     form = ImportacionForm(obj=importacion)
     estado_bloqueado = importacion.estado == "cerrado" and not current_user.es_superadmin
-    if form.validate_on_submit():
+    # Editando también: cambiarle el PEI a uno que ya usa otra deja dos iguales,
+    # igual que crearla dos veces.
+    repetida = (_otra_importacion_con_el_mismo_pei(form.pei.data, excepto_id=importacion.id)
+                if form.is_submitted() else None)
+    if repetida:
+        _avisar_pei_repetido(form, repetida)
+    elif form.validate_on_submit():
         importacion.fecha_pei = form.fecha_pei.data
         importacion.pei = form.pei.data.strip() if form.pei.data else None
         importacion.imp = form.imp.data.strip() if form.imp.data else None

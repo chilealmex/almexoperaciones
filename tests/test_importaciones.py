@@ -774,3 +774,119 @@ def test_el_color_del_estado_es_el_mismo_en_resumen_y_en_agencias(client, usuari
     for ruta in ("/importaciones/resumen", "/importaciones/agencias"):
         texto = client.get(ruta).get_data(as_text=True)
         assert COLOR_ESTADO_IMPORTACION["costeando"] in texto, f"{ruta} no usa el color común"
+
+
+# --- Que no se dupliquen -----------------------------------------------------
+#
+# En el resumen aparecían dos filas idénticas: PEI 76, IMP 1320, FISHER SPACE
+# PEN CO, OC 14753, $717.000, las dos del 29-10. No son dos importaciones: es
+# la misma cargada dos veces, y pasa sin querer con dos clics seguidos en
+# Guardar o volviendo a crearla porque no se vio que ya estaba.
+
+
+def _datos(**extra):
+    datos = {"pei": "76", "imp": "1320", "proveedor_nombre": "FISHER SPACE PEN CO",
+             "oc": "14753", "monto": "717000", "tipo_saldo": "a_favor",
+             "saldo_agencia": "0", "estado": "pendiente"}
+    datos.update(extra)
+    return datos
+
+
+def test_no_se_crea_una_segunda_importacion_con_el_mismo_pei(client, usuario_admin, empresa, db):
+    _crear_importacion(db, empresa, pei="76", proveedor_nombre="FISHER SPACE PEN CO")
+    login(client, "admin@test.cl")
+
+    respuesta = client.post("/importaciones/resumen/nueva", data=_datos(), follow_redirects=True)
+
+    assert Importacion.query.filter_by(empresa_id=empresa.id, pei="76").count() == 1
+    cuerpo = respuesta.get_data(as_text=True)
+    assert "Ya existe una importación con el PEI 76" in cuerpo
+    # Y dice de cuál se trata, que es lo que permite ir a verla.
+    assert "FISHER SPACE PEN CO" in cuerpo
+
+
+def test_el_pei_se_compara_sin_espacios_ni_mayusculas(client, usuario_admin, empresa, db):
+    _crear_importacion(db, empresa, pei="A-76")
+    login(client, "admin@test.cl")
+
+    client.post("/importaciones/resumen/nueva", data=_datos(pei=" a-76 "), follow_redirects=True)
+
+    assert Importacion.query.filter_by(empresa_id=empresa.id).count() == 1
+
+
+def test_sin_pei_se_pueden_crear_varias(client, usuario_admin, empresa, db):
+    """La cuadratura generada desde un costeo nace sin PEI: se pide después.
+
+    Si la falta de PEI contara como repetida, no se podría generar la segunda
+    del día.
+    """
+    login(client, "admin@test.cl")
+
+    for _ in range(2):
+        client.post("/importaciones/resumen/nueva", data=_datos(pei=""), follow_redirects=True)
+
+    assert Importacion.query.filter_by(empresa_id=empresa.id).count() == 2
+
+
+def test_un_pei_guardado_vacio_no_bloquea_a_los_que_no_tienen(client, usuario_admin, empresa, db):
+    """Sin PEI no hay con qué comparar, y hay filas con el PEI en blanco.
+
+    Guardadas como NULL, SQL ya no las hace coincidir con "" por su cuenta;
+    guardadas como cadena vacía —que es como quedan las que vienen de una
+    planilla— sí coincidirían, y una importación nueva sin PEI aparecería como
+    repetida de otra que tampoco lo tiene.
+    """
+    _crear_importacion(db, empresa, pei="", proveedor_nombre="SIN PEI")
+    login(client, "admin@test.cl")
+
+    client.post("/importaciones/resumen/nueva", data=_datos(pei=""), follow_redirects=True)
+
+    assert Importacion.query.filter_by(empresa_id=empresa.id).count() == 2
+
+
+def test_el_pei_repetido_de_otra_empresa_no_estorba(client, usuario_admin, empresa, db):
+    from app.models.empresa import Empresa
+
+    otra = Empresa(rut="77.000.000-0", razon_social="Otra SPA")
+    db.session.add(otra)
+    db.session.commit()
+    _crear_importacion(db, empresa=otra, pei="76")
+    login(client, "admin@test.cl")
+
+    client.post("/importaciones/resumen/nueva", data=_datos(), follow_redirects=True)
+
+    assert Importacion.query.filter_by(empresa_id=empresa.id, pei="76").count() == 1
+
+
+def test_editando_tampoco_se_puede_dejar_el_pei_de_otra(client, usuario_admin, empresa, db):
+    _crear_importacion(db, empresa, pei="76")
+    otra = _crear_importacion(db, empresa, pei="77")
+    login(client, "admin@test.cl")
+
+    respuesta = client.post(f"/importaciones/resumen/{otra.id}/editar",
+                            data=_datos(pei="76"), follow_redirects=True)
+
+    db.session.refresh(otra)
+    assert otra.pei == "77"
+    assert "Ya existe una importación con el PEI 76" in respuesta.get_data(as_text=True)
+
+
+def test_guardar_una_importacion_sin_cambiarle_el_pei_sigue_funcionando(client, usuario_admin, empresa, db):
+    """No se puede chocar consigo misma: sería imposible editar nada."""
+    importacion = _crear_importacion(db, empresa, pei="76")
+    login(client, "admin@test.cl")
+
+    client.post(f"/importaciones/resumen/{importacion.id}/editar",
+                data=_datos(proveedor_nombre="FISHER SPACE PEN CO LTDA"), follow_redirects=True)
+
+    db.session.refresh(importacion)
+    assert importacion.proveedor_nombre == "FISHER SPACE PEN CO LTDA"
+
+
+def test_el_formulario_no_deja_enviar_dos_veces(client, usuario_admin, empresa, db):
+    """La causa más probable del duplicado: dos clics seguidos en Guardar."""
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get("/importaciones/resumen/nueva").get_data(as_text=True)
+
+    assert "data-boton-ocupado" in cuerpo
