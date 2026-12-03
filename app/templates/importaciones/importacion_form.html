@@ -3,7 +3,11 @@
 {% block title %}{{ 'Editar importación' if importacion else 'Nueva importación' }}{% endblock %}
 {% block content %}
 <h1 class="h3 mb-3">{{ 'Editar importación' if importacion else 'Nueva importación' }}</h1>
-<form method="post" novalidate class="col-12 col-lg-9">
+{# Sin la guarda del doble envío, dos clics seguidos en Guardar crean dos
+   importaciones iguales, y así apareció la PEI 76 repetida. El resto de los
+   formularios del sistema ya la traía; a éste se le había quedado. #}
+<form method="post" novalidate class="col-12 col-lg-9"
+      data-boton-ocupado="{{ 'Guardando, espera...' if importacion else 'Creando la importación, espera...' }}">
   {{ form.hidden_tag() }}
   <div class="row">
     <div class="col-6 col-md-3 mb-3">
@@ -12,7 +16,13 @@
     </div>
     <div class="col-6 col-md-3 mb-3">
       {{ form.pei.label(class="form-label") }}
-      {{ form.pei(class="form-control", placeholder="39") }}
+      {{ form.pei(class="form-control" ~ (' is-invalid' if form.pei.errors), placeholder="39") }}
+      {# Es el único campo del formulario que pinta su error, porque es el
+         único que puede rechazar el guardado: si el PEI ya existe, no se crea
+         nada y hay que decir por qué y de cuál se trata. #}
+      {% for error in form.pei.errors %}
+      <div class="invalid-feedback d-block">{{ error }}</div>
+      {% endfor %}
     </div>
     <div class="col-6 col-md-3 mb-3">
       {{ form.imp.label(class="form-label") }}
