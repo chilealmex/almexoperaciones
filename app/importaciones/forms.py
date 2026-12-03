@@ -1,5 +1,7 @@
 from flask_wtf import FlaskForm
-from wtforms import DateField, FloatField, IntegerField, SelectField, StringField, TextAreaField
+from wtforms import (
+    BooleanField, DateField, FloatField, IntegerField, SelectField, StringField, TextAreaField,
+)
 from wtforms.validators import DataRequired, Length, NumberRange, Optional
 
 from app.models.costeo_importacion import ESTADOS_COSTEO
@@ -65,6 +67,14 @@ class AccionForm(FlaskForm):
 
 class CosteoImportacionForm(FlaskForm):
     n_importacion = StringField("N° Importación", validators=[Optional(), Length(max=30)])
+    # Sin marcar, un costeo con el mismo N° IMP y la misma fecha de llegada que
+    # otro se rechaza: es el mismo cargado dos veces. Marcándola se crea igual,
+    # que es lo que corresponde cuando de verdad son dos embarques distintos
+    # llegados el mismo día. Nunca viene marcada.
+    es_otro_costeo = BooleanField(
+        "Sí, es otro costeo distinto aunque coincidan el N° IMP y la fecha",
+        default=False,
+    )
     fecha_llegada = DateField("Fecha llegada", validators=[Optional()])
     guia_despacho = StringField("Guía de despacho", validators=[Optional(), Length(max=40)])
     proveedor = StringField("Proveedor", validators=[Optional(), Length(max=150)])

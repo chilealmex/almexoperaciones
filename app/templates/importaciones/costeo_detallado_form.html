@@ -3,12 +3,18 @@
 {% block title %}{{ 'Editar costeo' if costeo else 'Nuevo costeo' }}{% endblock %}
 {% block content %}
 <h1 class="h3 mb-3">{{ 'Editar datos generales' if costeo else 'Nuevo costeo' }}</h1>
-<form method="post" novalidate class="col-12 col-lg-9">
+{# Sin la guarda del doble envío, dos clics seguidos en Guardar crean dos
+   costeos iguales, y así apareció el 1320 repetido. #}
+<form method="post" novalidate class="col-12 col-lg-9"
+      data-boton-ocupado="{{ 'Guardando, espera...' if costeo else 'Creando el costeo, espera...' }}">
   {{ form.hidden_tag() }}
   <div class="row">
     <div class="col-6 col-md-3 mb-3">
       {{ form.n_importacion.label(class="form-label") }}
-      {{ form.n_importacion(class="form-control", placeholder="1299") }}
+      {{ form.n_importacion(class="form-control" ~ (' is-invalid' if form.n_importacion.errors), placeholder="1299") }}
+      {% for error in form.n_importacion.errors %}
+      <div class="invalid-feedback d-block">{{ error }}</div>
+      {% endfor %}
     </div>
     <div class="col-6 col-md-3 mb-3">
       {{ form.fecha_llegada.label(class="form-label") }}
@@ -67,6 +73,15 @@
       <div class="form-text">Para que aparezca el acceso directo desde Cuadratura contable.</div>
     </div>
   </div>
+  {# La salida para el caso legítimo: dos embarques del mismo número llegados
+     el mismo día. Sólo se muestra cuando hace falta, para no ofrecer de
+     entrada una casilla que invita a saltarse el aviso. #}
+  {% if form.n_importacion.errors %}
+  <div class="form-check mb-3">
+    {{ form.es_otro_costeo(class="form-check-input", id="es-otro-costeo") }}
+    <label class="form-check-label small" for="es-otro-costeo">{{ form.es_otro_costeo.label.text }}</label>
+  </div>
+  {% endif %}
   <button type="submit" class="btn btn-primary">Guardar</button>
   <a href="{{ url_for('importaciones.costeo_detallado_lista') }}" class="btn btn-outline-secondary">Cancelar</a>
 </form>
