@@ -890,3 +890,90 @@ def test_el_formulario_no_deja_enviar_dos_veces(client, usuario_admin, empresa, 
     cuerpo = client.get("/importaciones/resumen/nueva").get_data(as_text=True)
 
     assert "data-boton-ocupado" in cuerpo
+
+
+# --- Eliminar una importación ------------------------------------------------
+#
+# La ruta existía desde siempre, pero ninguna pantalla la ofrecía: una
+# importación cargada dos veces no había forma de sacarla. Y borrarla con un
+# costeo vinculado habría dado un error de clave foránea en PostgreSQL, que en
+# las pruebas no se ve porque SQLite no las exige.
+
+
+def test_la_pantalla_de_editar_ofrece_eliminarla(client, usuario_admin, empresa, db):
+    importacion = _crear_importacion(db, empresa, pei="76")
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get(f"/importaciones/resumen/{importacion.id}/editar").get_data(as_text=True)
+
+    assert f"/importaciones/resumen/{importacion.id}/eliminar" in cuerpo
+    assert "Eliminar esta importación" in cuerpo
+
+
+def test_al_crear_todavia_no_hay_nada_que_eliminar(client, usuario_admin, empresa, db):
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get("/importaciones/resumen/nueva").get_data(as_text=True)
+
+    assert "Eliminar esta importación" not in cuerpo
+
+
+def test_una_cerrada_no_se_elimina_desde_la_pantalla(client, usuario_admin, empresa, db):
+    """Lo mismo que con el estado: cerrada es cerrada mientras no la reabran."""
+    importacion = _crear_importacion(db, empresa, pei="76", estado="cerrado")
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get(f"/importaciones/resumen/{importacion.id}/editar").get_data(as_text=True)
+
+    assert "Eliminar esta importación" not in cuerpo
+
+
+def test_eliminarla_suelta_el_costeo_que_la_tenia_vinculada(client, usuario_admin, empresa, db):
+    """Sin soltarlo, PostgreSQL rechaza el borrado entero por la clave foránea.
+
+    Y el costeo no se arrastra: es el trabajo de costear la importación y no se
+    pierde porque la cuadratura se haya borrado. Suelto, además, vuelve a poder
+    generar una.
+    """
+    from app.models.costeo_importacion import CosteoImportacion
+
+    importacion = _crear_importacion(db, empresa, pei="76")
+    costeo = CosteoImportacion(empresa_id=empresa.id, n_importacion="1320",
+                               importacion_id=importacion.id)
+    db.session.add(costeo)
+    db.session.commit()
+    costeo_id = costeo.id
+    login(client, "admin@test.cl")
+
+    respuesta = client.post(f"/importaciones/resumen/{importacion.id}/eliminar",
+                            follow_redirects=True)
+
+    assert Importacion.query.get(importacion.id) is None
+    sobreviviente = CosteoImportacion.query.get(costeo_id)
+    assert sobreviviente is not None
+    assert sobreviviente.importacion_id is None
+    assert "quedó suelto" in respuesta.get_data(as_text=True)
+
+
+def test_eliminar_una_sin_costeo_no_menciona_ninguno(client, usuario_admin, empresa, db):
+    importacion = _crear_importacion(db, empresa, pei="76")
+    login(client, "admin@test.cl")
+
+    respuesta = client.post(f"/importaciones/resumen/{importacion.id}/eliminar",
+                            follow_redirects=True)
+
+    cuerpo = respuesta.get_data(as_text=True)
+    assert "Importación eliminada." in cuerpo
+    assert "suelto" not in cuerpo
+
+
+def test_eliminar_la_duplicada_deja_la_otra(client, usuario_admin, empresa, db):
+    """El caso real: dos PEI 76 y hay que quedarse con una."""
+    primera = _crear_importacion(db, empresa, pei="76", proveedor_nombre="FISHER SPACE PEN CO")
+    duplicada = _crear_importacion(db, empresa, pei="76", proveedor_nombre="FISHER SPACE PEN CO")
+    login(client, "admin@test.cl")
+
+    client.post(f"/importaciones/resumen/{duplicada.id}/eliminar", follow_redirects=True)
+
+    quedan = Importacion.query.filter_by(empresa_id=empresa.id, pei="76").all()
+    assert [i.id for i in quedan] == [primera.id]
