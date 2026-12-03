@@ -394,6 +394,9 @@ def editar_importacion(importacion_id):
         proveedores=proveedores,
         proveedores_datos=_proveedores_catalogo_datos(proveedores),
         estado_bloqueado=estado_bloqueado,
+        # Para el botón de eliminar, que va en su propio formulario y necesita
+        # su token: el de arriba no se puede reutilizar sin meterlo dentro.
+        accion_form=AccionForm(),
     )
 
 
@@ -421,9 +424,30 @@ def eliminar_importacion(importacion_id):
     form = AccionForm()
     if not form.validate_on_submit():
         abort(400)
+
+    # Un costeo detallado puede apuntar a esta importación: es la cuadratura
+    # contable que se generó desde él. La relación no tiene cascada ni vuelta
+    # atrás, así que borrar sin soltarla deja al costeo apuntando a una fila
+    # que ya no existe y PostgreSQL rechaza el borrado entero. En las pruebas
+    # no se nota, porque SQLite no exige las claves foráneas.
+    #
+    # Se suelta en vez de arrastrar el costeo: el costeo es el trabajo de
+    # costear la importación y no se pierde porque la cuadratura se haya
+    # borrado. Soltándolo, además, vuelve a poder generar una.
+    costeos = CosteoImportacion.query.filter_by(importacion_id=importacion.id).all()
+    for costeo in costeos:
+        costeo.importacion_id = None
+
     db.session.delete(importacion)
     db.session.commit()
-    flash("Importación eliminada.", "success")
+    if costeos:
+        flash(
+            f"Importación eliminada. {'El costeo que la tenía vinculada quedó suelto' if len(costeos) == 1 else f'Los {len(costeos)} costeos que la tenían vinculada quedaron sueltos'} "
+            "y puede volver a generar su cuadratura.",
+            "success",
+        )
+    else:
+        flash("Importación eliminada.", "success")
     return redirect(url_for("importaciones.resumen"))
 
 

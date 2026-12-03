@@ -81,6 +81,26 @@
   <button type="submit" class="btn btn-primary">Guardar</button>
   <a href="{{ url_for('importaciones.resumen') }}" class="btn btn-outline-secondary">Cancelar</a>
 </form>
+
+{# Eliminar. La ruta existía desde siempre pero ninguna pantalla la ofrecía:
+   una importación cargada dos veces no se podía sacar de ninguna forma.
+
+   Va en su propio formulario y no como un botón más del de arriba, porque
+   dentro compartiría el envío y bastaría un Enter en cualquier campo para
+   borrar. Y va abajo, separado, por lo mismo que en el costeo detallado. #}
+{% if importacion and puede('importaciones', 'editar') and not estado_bloqueado %}
+<form method="post" action="{{ url_for('importaciones.eliminar_importacion', importacion_id=importacion.id) }}"
+      class="col-12 col-lg-9 mt-4 pt-3 border-top">
+  {{ accion_form.hidden_tag() }}
+  <button type="submit" class="btn btn-outline-danger btn-sm"
+          onclick="return confirm('¿Eliminar la importación PEI {{ importacion.pei or '—' }}? Se borran sus asientos y no se puede deshacer.')">
+    Eliminar esta importación
+  </button>
+  <span class="text-muted small ms-2">
+    Se borran sus asientos. Si un costeo la tenía vinculada, queda suelto y puede volver a generar su cuadratura.
+  </span>
+</form>
+{% endif %}
 <script>
 document.addEventListener("DOMContentLoaded", function () {
   var datosProveedores = {{ proveedores_datos|tojson }};
