@@ -1826,3 +1826,116 @@ def test_cada_mes_pliega_las_suyas(client, usuario_admin, empresa, db):
 
     assert 'data-abre="cerradas-2026-10"' in texto
     assert 'data-abre="cerradas-2026-9"' in texto
+
+
+# --- Que no se dupliquen los costeos -----------------------------------------
+#
+# En la lista había dos filas idénticas: N° IMP 1320, FISHER SPACE PEN CO,
+# STOCK, $717.039, las dos llegadas el 29-10. No son dos costeos: es el mismo
+# cargado dos veces.
+#
+# El número solo no alcanza para decidirlo. El 1313 está dos veces a propósito
+# —uno llegado el 03-09 con la OT 6294-STOCK y otro el 10-12 con la 14598— y
+# los dos hay que costearlos. Con la fecha, la coincidencia deja de ser
+# casualidad.
+
+
+def _datos_costeo(**extra):
+    datos = {"n_importacion": "1320", "fecha_llegada": "2026-10-29",
+             "proveedor": "FISHER SPACE PEN CO", "tasa_ad_valorem": "6", "estado": "en_proceso",
+             "importacion_id": "0"}
+    datos.update(extra)
+    return datos
+
+
+def _n_costeos(empresa):
+    from app.models.costeo_importacion import CosteoImportacion
+
+    return CosteoImportacion.query.filter_by(empresa_id=empresa.id).count()
+
+
+def test_no_se_crea_un_segundo_costeo_con_el_mismo_numero_y_fecha(client, usuario_admin, empresa, db):
+    from datetime import date
+
+    _crear_costeo(db, empresa, n_importacion="1320", fecha_llegada=date(2026, 10, 29),
+                  proveedor="FISHER SPACE PEN CO")
+    login(client, "admin@test.cl")
+
+    respuesta = client.post("/importaciones/costeo-detallado/nueva", data=_datos_costeo(),
+                            follow_redirects=True)
+
+    assert _n_costeos(empresa) == 1
+    cuerpo = respuesta.get_data(as_text=True)
+    assert "Ya existe un costeo de la importación 1320 llegada el 29-10-2026" in cuerpo
+    assert "FISHER SPACE PEN CO" in cuerpo
+
+
+def test_el_mismo_numero_en_otra_fecha_si_entra(client, usuario_admin, empresa, db):
+    """El caso real del 1313: dos embarques del mismo número de importación."""
+    from datetime import date
+
+    _crear_costeo(db, empresa, n_importacion="1313", fecha_llegada=date(2026, 9, 3))
+    login(client, "admin@test.cl")
+
+    client.post("/importaciones/costeo-detallado/nueva",
+                data=_datos_costeo(n_importacion="1313", fecha_llegada="2026-12-10"),
+                follow_redirects=True)
+
+    assert _n_costeos(empresa) == 2
+
+
+def test_marcando_la_casilla_entra_igual(client, usuario_admin, empresa, db):
+    """Dos embarques del mismo número llegados el mismo día: raro, pero posible."""
+    from datetime import date
+
+    _crear_costeo(db, empresa, n_importacion="1320", fecha_llegada=date(2026, 10, 29))
+    login(client, "admin@test.cl")
+
+    client.post("/importaciones/costeo-detallado/nueva",
+                data=_datos_costeo(es_otro_costeo="y"), follow_redirects=True)
+
+    assert _n_costeos(empresa) == 2
+
+
+def test_la_casilla_solo_aparece_cuando_hace_falta(client, usuario_admin, empresa, db):
+    """De entrada no se ofrece: sería invitar a saltarse el aviso."""
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get("/importaciones/costeo-detallado/nueva").get_data(as_text=True)
+
+    assert "es-otro-costeo" not in cuerpo
+
+
+def test_sin_fecha_de_llegada_no_se_compara(client, usuario_admin, empresa, db):
+    """Falta la mitad de la pregunta: con el número solo no se decide nada."""
+    _crear_costeo(db, empresa, n_importacion="1320")
+    login(client, "admin@test.cl")
+
+    client.post("/importaciones/costeo-detallado/nueva",
+                data=_datos_costeo(fecha_llegada=""), follow_redirects=True)
+
+    assert _n_costeos(empresa) == 2
+
+
+def test_el_costeo_repetido_de_otra_empresa_no_estorba(client, usuario_admin, empresa, db):
+    from datetime import date
+
+    from app.models.empresa import Empresa
+
+    otra = Empresa(rut="77.000.000-0", razon_social="Otra SPA")
+    db.session.add(otra)
+    db.session.commit()
+    _crear_costeo(db, otra, n_importacion="1320", fecha_llegada=date(2026, 10, 29))
+    login(client, "admin@test.cl")
+
+    client.post("/importaciones/costeo-detallado/nueva", data=_datos_costeo(), follow_redirects=True)
+
+    assert _n_costeos(empresa) == 1
+
+
+def test_el_formulario_del_costeo_no_deja_enviar_dos_veces(client, usuario_admin, empresa, db):
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get("/importaciones/costeo-detallado/nueva").get_data(as_text=True)
+
+    assert "data-boton-ocupado" in cuerpo

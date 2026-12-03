@@ -156,6 +156,42 @@ def _avisar_pei_repetido(form, repetida):
     ]
 
 
+def _otro_costeo_igual(n_importacion, fecha_llegada, excepto_id=None):
+    """Otro costeo de la empresa con el mismo N° IMP y la misma fecha de llegada.
+
+    El N° IMP solo no alcanza: el 1313 está dos veces a propósito, uno llegado
+    el 03-09 con la OT 6294-STOCK y otro el 10-12 con la 14598. Son dos
+    embarques del mismo número de importación y los dos hay que costearlos.
+
+    Con la fecha, en cambio, la coincidencia deja de ser casualidad: el 1320
+    estaba dos veces con la misma fecha, el mismo proveedor y el mismo monto,
+    y eso no es otro costeo sino el mismo cargado dos veces.
+
+    Sin número o sin fecha no se compara: falta la mitad de la pregunta.
+    """
+    clave = (n_importacion or "").strip().upper()
+    if not clave or not fecha_llegada:
+        return None
+    consulta = CosteoImportacion.query.filter(
+        CosteoImportacion.empresa_id == _empresa_id(),
+        db.func.upper(db.func.trim(CosteoImportacion.n_importacion)) == clave,
+        CosteoImportacion.fecha_llegada == fecha_llegada,
+    )
+    if excepto_id is not None:
+        consulta = consulta.filter(CosteoImportacion.id != excepto_id)
+    return consulta.first()
+
+
+def _avisar_costeo_repetido(form, repetido):
+    """El aviso va en el campo del número, que es por donde se reconoce."""
+    form.n_importacion.errors = list(form.n_importacion.errors) + [
+        f"Ya existe un costeo de la importación {repetido.n_importacion} llegada el "
+        f"{repetido.fecha_llegada.strftime('%d-%m-%Y')}"
+        f"{' — ' + repetido.proveedor if repetido.proveedor else ''}. "
+        "Si de verdad es otro, marca la casilla de abajo; si es el mismo, ábrelo en vez de crearlo de nuevo."
+    ]
+
+
 def _agencias_disponibles():
     filas = (
         db.session.query(Importacion.agencia)
@@ -394,6 +430,9 @@ def editar_importacion(importacion_id):
         proveedores=proveedores,
         proveedores_datos=_proveedores_catalogo_datos(proveedores),
         estado_bloqueado=estado_bloqueado,
+        # Para el botón de eliminar, que va en su propio formulario y necesita
+        # su token: el de arriba no se puede reutilizar sin meterlo dentro.
+        accion_form=AccionForm(),
     )
 
 
@@ -421,9 +460,30 @@ def eliminar_importacion(importacion_id):
     form = AccionForm()
     if not form.validate_on_submit():
         abort(400)
+
+    # Un costeo detallado puede apuntar a esta importación: es la cuadratura
+    # contable que se generó desde él. La relación no tiene cascada ni vuelta
+    # atrás, así que borrar sin soltarla deja al costeo apuntando a una fila
+    # que ya no existe y PostgreSQL rechaza el borrado entero. En las pruebas
+    # no se nota, porque SQLite no exige las claves foráneas.
+    #
+    # Se suelta en vez de arrastrar el costeo: el costeo es el trabajo de
+    # costear la importación y no se pierde porque la cuadratura se haya
+    # borrado. Soltándolo, además, vuelve a poder generar una.
+    costeos = CosteoImportacion.query.filter_by(importacion_id=importacion.id).all()
+    for costeo in costeos:
+        costeo.importacion_id = None
+
     db.session.delete(importacion)
     db.session.commit()
-    flash("Importación eliminada.", "success")
+    if costeos:
+        flash(
+            f"Importación eliminada. {'El costeo que la tenía vinculada quedó suelto' if len(costeos) == 1 else f'Los {len(costeos)} costeos que la tenían vinculada quedaron sueltos'} "
+            "y puede volver a generar su cuadratura.",
+            "success",
+        )
+    else:
+        flash("Importación eliminada.", "success")
     return redirect(url_for("importaciones.resumen"))
 
 
@@ -1260,7 +1320,12 @@ def costeo_detallado_lista():
 def nuevo_costeo_detallado():
     form = CosteoImportacionForm()
     form.importacion_id.choices = _opciones_importacion_para_costeo()
-    if form.validate_on_submit():
+    repetido = (None if form.es_otro_costeo.data
+                else _otro_costeo_igual(form.n_importacion.data, form.fecha_llegada.data)
+                ) if form.is_submitted() else None
+    if repetido:
+        _avisar_costeo_repetido(form, repetido)
+    elif form.validate_on_submit():
         costeo = CosteoImportacion(empresa_id=_empresa_id())
         _poblar_costeo_desde_form(costeo, form)
         db.session.add(costeo)
