@@ -1831,17 +1831,27 @@ def conteo_importar_qms():
 
 def _resumen_conteo(r) -> str:
     """Qué pasó al subir el conteo, en una línea, nombrando lo que no entró."""
-    partes = [f"{r['actualizados']} artículos actualizados"]
+    # Cuando no cambió nada, decirlo así y no como "0 artículos actualizados":
+    # eso se lee como que la carga falló, cuando lo que pasó es que el archivo
+    # ya estaba subido y todo coincidía. Lo que no entró se sigue diciendo
+    # igual, que es lo único que de verdad queda por resolver.
+    if not r["actualizados"] and r["sin_cambio"] and not r.get("pisados"):
+        partes = [f"los {r['sin_cambio']} artículos del archivo ya tenían esa cantidad, "
+                  "así que no cambió nada"]
+        texto_inicial = "El conteo ya estaba cargado:"
+    else:
+        partes = [f"{r['actualizados']} artículos actualizados"]
+        texto_inicial = "Conteo cargado:"
     # Si venían contados de antes, la captura se mezcló con una toma que no se
     # finalizó: hay que decirlo acá, porque es lo único que queda de la cantidad
     # anterior una vez pisada.
     if r.get("pisados"):
         partes.append(f"{r['pisados']} ya venían contados en la toma en curso y quedaron con la cantidad del archivo")
-    if r["sin_cambio"]:
+    if r["sin_cambio"] and r["actualizados"]:
         partes.append(f"{r['sin_cambio']} ya tenían esa cantidad")
     if r["vacias"]:
         partes.append(f"{r['vacias']} filas sin cantidad")
-    texto = f"Conteo cargado: {', '.join(partes)}."
+    texto = f"{texto_inicial} {', '.join(partes)}."
     # Lo que no entró se dice con nombre y apellido: un recuento de filas
     # descartadas obliga a buscarlas a mano en el archivo.
     def _lista(titulo, codigos, tope=10):

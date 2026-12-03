@@ -724,3 +724,69 @@ def test_la_toma_en_curso_es_de_la_propia_empresa(db, empresa, usuario_admin):
     db.session.refresh(item)
     assert item.cantidad_fisica == a_cantidad(7)
     assert r["actualizados"] == 1
+
+
+# --- Cuando el archivo ya estaba cargado -------------------------------------
+#
+# El mensaje empezaba siempre con "Conteo cargado: 0 artículos actualizados", y
+# eso se lee como que la carga falló. Lo que pasó fue lo contrario: el archivo
+# ya estaba subido y las 1.184 cantidades coincidían. La usuaria lo leyó como
+# "no me dejó cargar la información".
+
+
+def test_si_no_cambio_nada_el_aviso_lo_dice_asi(db, empresa, usuario_admin, client):
+    from tests.conftest import login
+
+    # Igual que en el caso real: el artículo ya está contado con esa cantidad
+    # y por la misma persona, así que la fila del archivo no cambia nada.
+    _item(db, empresa, "COD-001", cantidad_fisica=a_cantidad(7),
+          contado_por_id=usuario_admin.id)
+    login(client, usuario_admin.email)
+
+    html = client.post(
+        "/inventario/conteo/importar/conteo",
+        data={"cnt-archivo": _fs("Código;Stock físico\nCOD-001;7\n"), "cnt-reemplazar": "y"},
+        content_type="multipart/form-data", follow_redirects=True,
+    ).get_data(as_text=True)
+
+    assert "El conteo ya estaba cargado" in html
+    assert "ya tenían esa cantidad, así que no cambió nada" in html
+    assert "0 artículos actualizados" not in html
+
+
+def test_lo_que_no_entro_se_sigue_diciendo_aunque_no_cambie_nada(db, empresa, usuario_admin, client):
+    """Es lo único que de verdad queda por resolver."""
+    from tests.conftest import login
+
+    _item(db, empresa, "COD-001", cantidad_fisica=a_cantidad(7),
+          contado_por_id=usuario_admin.id)
+    login(client, usuario_admin.email)
+
+    html = client.post(
+        "/inventario/conteo/importar/conteo",
+        data={"cnt-archivo": _fs("Código;Stock físico\nCOD-001;7\nPVC-003-ETIQ;45\n"),
+              "cnt-reemplazar": "y"},
+        content_type="multipart/form-data", follow_redirects=True,
+    ).get_data(as_text=True)
+
+    assert "El conteo ya estaba cargado" in html
+    assert "No están en el maestro: PVC-003-ETIQ" in html
+
+
+def test_si_algo_cambio_el_aviso_sigue_como_antes(db, empresa, usuario_admin, client):
+    from tests.conftest import login
+
+    _item(db, empresa, "COD-001", cantidad_fisica=a_cantidad(7),
+          contado_por_id=usuario_admin.id)
+    _item(db, empresa, "COD-002")
+    login(client, usuario_admin.email)
+
+    html = client.post(
+        "/inventario/conteo/importar/conteo",
+        data={"cnt-archivo": _fs("Código;Stock físico\nCOD-001;7\nCOD-002;3\n"),
+              "cnt-reemplazar": "y"},
+        content_type="multipart/form-data", follow_redirects=True,
+    ).get_data(as_text=True)
+
+    assert "Conteo cargado: 1 artículos actualizados" in html
+    assert "1 ya tenían esa cantidad" in html
