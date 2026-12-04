@@ -165,6 +165,7 @@
                 {% if calculado or not puede_editar %}
                   {% if campo in grupo.columnas_numericas %}
                     <span class="{{ 'text-decoration-none fw-semibold' if calculado }}">{{ (valor or 0)|clp }}</span>
+                    {% if campo == 'debe' and linea.exenta %}<div class="small text-muted">exenta</div>{% endif %}
                   {% elif campo in grupo.columnas_fecha %}
                     {{ valor|fecha if valor else '—' }}
                   {% else %}
@@ -173,6 +174,17 @@
                 {% else %}
                   {% if campo in grupo.columnas_numericas %}
                   <input type="text" inputmode="decimal" class="form-control form-control-sm text-end" name="linea-{{ linea.id }}-{{ campo }}" value="{{ valor if valor is not none else '' }}">
+                  {# La marca de exenta va bajo el monto al que se refiere: una
+                     factura de agencia puede traer cargos que no llevan IVA, y
+                     el 19% tiene que salir sólo de los que sí. #}
+                  {% if campo == 'debe' and exentable_de(grupo.tipo, linea.rol) %}
+                  <div class="form-check form-check-inline mt-1 small">
+                    <input class="form-check-input" type="checkbox" value="1"
+                           name="linea-{{ linea.id }}-exenta" id="exenta-{{ linea.id }}"
+                           {{ 'checked' if linea.exenta }}>
+                    <label class="form-check-label text-muted" for="exenta-{{ linea.id }}">exenta</label>
+                  </div>
+                  {% endif %}
                   {% elif campo in grupo.columnas_fecha %}
                   <input type="date" class="form-control form-control-sm" name="linea-{{ linea.id }}-{{ campo }}" value="{{ valor.isoformat() if valor else '' }}">
                   {% else %}

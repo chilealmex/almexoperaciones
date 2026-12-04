@@ -609,6 +609,7 @@ def detalle(importacion_id):
         importaciones=importaciones,
         accion_form=AccionForm(),
         calculado_de=calculo.es_campo_calculado,
+        exentable_de=calculo.puede_ser_exenta,
         costeos_vinculados=costeos_vinculados,
     )
 
@@ -650,6 +651,13 @@ def _guardar_campos_grupo(importacion, tipo):
             nombre = f"linea-{linea.id}-{campo}"
             if nombre in request.form:
                 _asignar_campo_linea(linea, campo, request.form.get(nombre, ""))
+        # La marca de exenta va aparte de COLUMNAS_TIPO: no es una columna de
+        # la tabla que se ve, es una casilla al lado del monto. Y como las
+        # casillas no se envían cuando están sin marcar, se lee por presencia
+        # y sólo en las líneas que pueden llevarla; si no, al guardar cualquier
+        # otro grupo se desmarcarían todas.
+        if calculo.puede_ser_exenta(tipo, linea.rol):
+            linea.exenta = f"linea-{linea.id}-exenta" in request.form
 
     meta = importacion.meta_de(tipo)
     if meta is not None:

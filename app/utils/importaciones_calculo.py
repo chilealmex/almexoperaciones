@@ -140,6 +140,16 @@ CAMPOS_CALCULADOS = {
 }
 
 
+# Las líneas que pueden marcarse exentas: las tres de monto del asiento de
+# factura de agencia. El IVA y el proveedor nacional no, porque se calculan a
+# partir de ellas; marcarlos exentos no querría decir nada.
+ROLES_EXENTABLES = {"factura_agencia": {"fa_l1", "fa_l2", "fa_l3"}}
+
+
+def puede_ser_exenta(tipo, rol) -> bool:
+    return rol in ROLES_EXENTABLES.get(tipo, ())
+
+
 def es_campo_calculado(tipo, rol, campo):
     if tipo == "costeo" and campo == "dif":
         return True  # la diferencia por línea siempre se calcula, tenga rol o no
@@ -218,16 +228,23 @@ def recalcular(importacion):
     o al monto/fecha/PEI de la importación, antes de hacer commit.
     """
     # --- Asiento factura agencia: IVA CF = 19% de las 3 primeras líneas ---
+    #
+    # Sólo de las afectas. Una factura de agencia puede traer cargos exentos
+    # —y hasta ser exenta entera—, y hasta ahora el 19% se cobraba igual sobre
+    # todo: el asiento quedaba con un IVA que la factura no tiene, y la línea
+    # no se podía corregir porque se calcula sola.
     fa_l1 = _por_rol(importacion, "factura_agencia", "fa_l1")
     fa_l2 = _por_rol(importacion, "factura_agencia", "fa_l2")
     fa_l3 = _por_rol(importacion, "factura_agencia", "fa_l3")
     fa_iva = _por_rol(importacion, "factura_agencia", "fa_iva")
     fa_provnac = _por_rol(importacion, "factura_agencia", "fa_provnac")
-    fa_base = sum(_num(l.debe) for l in (fa_l1, fa_l2, fa_l3) if l)
+    fa_base = sum(_num(l.debe) for l in (fa_l1, fa_l2, fa_l3) if l and not l.exenta)
+    # El proveedor nacional se le debe todo: lo afecto, lo exento y el IVA.
+    fa_total = sum(_num(l.debe) for l in (fa_l1, fa_l2, fa_l3) if l)
     if fa_iva:
         fa_iva.debe = _clp(fa_base * 0.19)
     if fa_provnac:
-        fa_provnac.haber = _clp(fa_base + _num(fa_iva.debe if fa_iva else 0))
+        fa_provnac.haber = _clp(fa_total + _num(fa_iva.debe if fa_iva else 0))
 
     # --- Asiento DIN: monto DIN (CLP) = USD × tipo de cambio; factura por recibir = DIN / 0.19 ---
     din_fpr = _por_rol(importacion, "din", "din_facturaporrecibir")

@@ -977,3 +977,155 @@ def test_eliminar_la_duplicada_deja_la_otra(client, usuario_admin, empresa, db):
 
     quedan = Importacion.query.filter_by(empresa_id=empresa.id, pei="76").all()
     assert [i.id for i in quedan] == [primera.id]
+
+
+# --- Facturas de agencia con cargos exentos ----------------------------------
+#
+# El IVA CF se calculaba como el 19% de las tres primeras líneas, sin
+# excepción, y la línea no se puede editar porque es un campo calculado. Con
+# una factura que trae cargos exentos —o que es exenta entera— eso dejaba un
+# IVA que la factura no tiene y no había forma de corregirlo desde la pantalla.
+
+
+def test_una_linea_exenta_no_paga_iva(db, empresa):
+    importacion = _crear_importacion(db, empresa)
+    importacion.linea_por_rol("factura_agencia", "fa_l1").debe = 100_000
+    linea_exenta = importacion.linea_por_rol("factura_agencia", "fa_l2")
+    linea_exenta.debe = 50_000
+    linea_exenta.exenta = True
+
+    calculo.recalcular(importacion)
+
+    assert importacion.linea_por_rol("factura_agencia", "fa_iva").debe == 19_000
+    # Al proveedor se le debe todo igual: lo afecto, lo exento y el IVA.
+    assert importacion.linea_por_rol("factura_agencia", "fa_provnac").haber == 169_000
+
+
+def test_una_factura_entera_exenta_no_lleva_iva(db, empresa):
+    importacion = _crear_importacion(db, empresa)
+    for rol in ("fa_l1", "fa_l2"):
+        linea = importacion.linea_por_rol("factura_agencia", rol)
+        linea.debe = 100_000
+        linea.exenta = True
+
+    calculo.recalcular(importacion)
+
+    assert importacion.linea_por_rol("factura_agencia", "fa_iva").debe == 0
+    assert importacion.linea_por_rol("factura_agencia", "fa_provnac").haber == 200_000
+
+
+def test_sin_marcar_nada_el_calculo_es_el_de_siempre(db, empresa):
+    """Las importaciones ya cargadas no pueden cambiar de monto."""
+    importacion = _crear_importacion(db, empresa)
+    importacion.linea_por_rol("factura_agencia", "fa_l1").debe = 100_000
+    importacion.linea_por_rol("factura_agencia", "fa_l2").debe = 50_000
+
+    calculo.recalcular(importacion)
+
+    assert importacion.linea_por_rol("factura_agencia", "fa_iva").debe == 28_500
+    assert importacion.linea_por_rol("factura_agencia", "fa_provnac").haber == 178_500
+
+
+def test_solo_las_tres_lineas_de_monto_pueden_ser_exentas(db, empresa):
+    """El IVA y el proveedor nacional salen de ellas: marcarlos no querría decir nada."""
+    assert calculo.puede_ser_exenta("factura_agencia", "fa_l1")
+    assert calculo.puede_ser_exenta("factura_agencia", "fa_l3")
+    assert not calculo.puede_ser_exenta("factura_agencia", "fa_iva")
+    assert not calculo.puede_ser_exenta("factura_agencia", "fa_provnac")
+    assert not calculo.puede_ser_exenta("din", "din_monto")
+
+
+def test_la_pantalla_ofrece_marcar_la_linea_como_exenta(client, usuario_admin, empresa, db):
+    importacion = _crear_importacion(db, empresa)
+    linea = importacion.linea_por_rol("factura_agencia", "fa_l1")
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get(f"/importaciones/detalle/{importacion.id}").get_data(as_text=True)
+
+    assert f"linea-{linea.id}-exenta" in cuerpo
+    # Pero no en la línea del IVA, que se calcula a partir de las otras.
+    iva = importacion.linea_por_rol("factura_agencia", "fa_iva")
+    assert f"linea-{iva.id}-exenta" not in cuerpo
+
+
+def test_marcar_la_casilla_la_guarda_y_recalcula(client, usuario_admin, empresa, db):
+    importacion = _crear_importacion(db, empresa)
+    l1 = importacion.linea_por_rol("factura_agencia", "fa_l1")
+    l2 = importacion.linea_por_rol("factura_agencia", "fa_l2")
+    login(client, "admin@test.cl")
+
+    client.post(
+        f"/importaciones/detalle/{importacion.id}/guardar",
+        data={f"linea-{l1.id}-debe": "100000", f"linea-{l1.id}-haber": "0",
+              f"linea-{l1.id}-cuenta": "EX. EN TRANSITO",
+              f"linea-{l2.id}-debe": "50000", f"linea-{l2.id}-haber": "0",
+              f"linea-{l2.id}-cuenta": "EX. EN TRANSITO",
+              f"linea-{l2.id}-exenta": "1"},
+        follow_redirects=True,
+    )
+
+    db.session.refresh(l1); db.session.refresh(l2)
+    assert l1.exenta is False
+    assert l2.exenta is True
+    assert importacion.linea_por_rol("factura_agencia", "fa_iva").debe == 19_000
+
+
+def test_desmarcarla_vuelve_a_cobrar_el_iva(client, usuario_admin, empresa, db):
+    """Las casillas sin marcar no se envían: hay que leerlas por presencia."""
+    importacion = _crear_importacion(db, empresa)
+    l1 = importacion.linea_por_rol("factura_agencia", "fa_l1")
+    l1.debe = 100_000
+    l1.exenta = True
+    calculo.recalcular(importacion)
+    db.session.commit()
+    login(client, "admin@test.cl")
+
+    client.post(
+        f"/importaciones/detalle/{importacion.id}/guardar",
+        data={f"linea-{l1.id}-debe": "100000", f"linea-{l1.id}-haber": "0",
+              f"linea-{l1.id}-cuenta": "EX. EN TRANSITO"},
+        follow_redirects=True,
+    )
+
+    db.session.refresh(l1)
+    assert l1.exenta is False
+    assert importacion.linea_por_rol("factura_agencia", "fa_iva").debe == 19_000
+
+
+def test_guardar_solo_el_grupo_del_din_no_desmarca_las_exentas(client, usuario_admin, empresa, db):
+    """Cada grupo tiene su propio botón de guardar, que toca sólo sus líneas.
+
+    Con "Guardar todo" es distinto: ahí viajan las casillas de todos los
+    grupos, y una que no llega es una que se desmarcó.
+    """
+    importacion = _crear_importacion(db, empresa)
+    l1 = importacion.linea_por_rol("factura_agencia", "fa_l1")
+    l1.debe = 100_000
+    l1.exenta = True
+    db.session.commit()
+    din = importacion.linea_por_rol("din", "din_monto")
+    login(client, "admin@test.cl")
+
+    client.post(f"/importaciones/detalle/{importacion.id}/grupo/din/guardar",
+                data={f"linea-{din.id}-cuenta": "DIN"}, follow_redirects=True)
+
+    db.session.refresh(l1)
+    assert l1.exenta is True
+
+
+def test_la_marca_no_se_guarda_en_una_linea_que_no_puede_ser_exenta(client, usuario_admin, empresa, db):
+    """La pantalla no ofrece la casilla ahí, pero el formulario se puede armar a mano.
+
+    Marcar el IVA como exento no cambia ningún monto —el cálculo sólo mira las
+    tres primeras líneas—, pero quedaría guardado un dato que no quiere decir
+    nada y que al leer el asiento confunde.
+    """
+    importacion = _crear_importacion(db, empresa)
+    iva = importacion.linea_por_rol("factura_agencia", "fa_iva")
+    login(client, "admin@test.cl")
+
+    client.post(f"/importaciones/detalle/{importacion.id}/grupo/factura_agencia/guardar",
+                data={f"linea-{iva.id}-exenta": "1"}, follow_redirects=True)
+
+    db.session.refresh(iva)
+    assert iva.exenta is False

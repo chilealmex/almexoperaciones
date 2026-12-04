@@ -128,6 +128,11 @@ class ImportacionAsientoLinea(db.Model):
     descripcion = db.Column(db.String(150), nullable=True)
     cbte_linea = db.Column(db.String(30), nullable=True)
     n_cuenta = db.Column(db.String(30), nullable=True)
+    # Sólo la usan las tres primeras líneas del asiento de factura de agencia:
+    # el IVA sale del 19% de lo afecto, y una factura puede traer cargos que no
+    # lo llevan. Marcada, esa línea no entra en la base del IVA. Por omisión
+    # todo es afecto, que es como venía funcionando.
+    exenta = db.Column(db.Boolean, nullable=False, default=False)
 
     importacion = db.relationship("Importacion", back_populates="lineas")
 
