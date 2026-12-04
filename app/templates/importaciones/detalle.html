@@ -165,6 +165,7 @@
                 {% if calculado or not puede_editar %}
                   {% if campo in grupo.columnas_numericas %}
                     <span class="{{ 'text-decoration-none fw-semibold' if calculado }}">{{ (valor or 0)|clp }}</span>
+                    {% if campo == 'debe' and linea.exenta %}<div class="small text-muted">exenta</div>{% endif %}
                   {% elif campo in grupo.columnas_fecha %}
                     {{ valor|fecha if valor else '—' }}
                   {% else %}
@@ -173,6 +174,30 @@
                 {% else %}
                   {% if campo in grupo.columnas_numericas %}
                   <input type="text" inputmode="decimal" class="form-control form-control-sm text-end" name="linea-{{ linea.id }}-{{ campo }}" value="{{ valor if valor is not none else '' }}">
+                  {# El botón de exenta, bajo el monto al que se refiere. Una
+                     factura de agencia puede traer cargos que no llevan IVA, y
+                     el 19% tiene que salir sólo de los que sí.
+
+                     Es una casilla disfrazada de botón (btn-check de Bootstrap)
+                     y no un botón con JavaScript: así viaja sola en el
+                     formulario, se guarda con el resto del asiento y funciona
+                     igual si el navegador no corre scripts. Se ve encendida
+                     cuando la línea es exenta. #}
+                  {% if campo == 'debe' and exentable_de(grupo.tipo, linea.rol) %}
+                  <div class="mt-1 text-end">
+                    <input type="checkbox" class="btn-check" value="1" autocomplete="off"
+                           name="linea-{{ linea.id }}-exenta" id="exenta-{{ linea.id }}"
+                           {{ 'checked' if linea.exenta }}>
+                    {# El texto es fijo y lo que cambia es el encendido. Si
+                       dijera "Afecta"/"Exenta" según el estado guardado, al
+                       pincharlo el botón se encendería pero seguiría diciendo
+                       lo contrario hasta recargar. #}
+                    <label class="btn btn-sm btn-outline-warning py-0 px-2" for="exenta-{{ linea.id }}"
+                           title="Enciéndelo si esta línea no paga IVA: el 19% sale sólo de las afectas">
+                      Exenta
+                    </label>
+                  </div>
+                  {% endif %}
                   {% elif campo in grupo.columnas_fecha %}
                   <input type="date" class="form-control form-control-sm" name="linea-{{ linea.id }}-{{ campo }}" value="{{ valor.isoformat() if valor else '' }}">
                   {% else %}

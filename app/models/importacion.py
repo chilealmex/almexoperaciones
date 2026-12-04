@@ -59,7 +59,7 @@ class Importacion(db.Model):
     monto = db.Column(db.BigInteger, nullable=False, default=0)  # monto guía, CLP
     agencia = db.Column(db.String(100), nullable=True)
     tipo_saldo = db.Column(db.String(12), nullable=False, default="a_favor")
-    saldo_agencia = db.Column(db.Integer, nullable=False, default=0)
+    saldo_agencia = db.Column(db.BigInteger, nullable=False, default=0)
     pais = db.Column(db.String(80), nullable=True)
     tratado_tlc = db.Column(db.String(10), nullable=True)
     notas = db.Column(db.Text, nullable=True)
@@ -68,7 +68,7 @@ class Importacion(db.Model):
     # Resumen de costeo, recalculado por app.utils.importaciones_calculo.recalcular()
     costeo_valor = db.Column(db.BigInteger, nullable=False, default=0)
     costeo_suma = db.Column(db.Integer, nullable=False, default=0)
-    costeo_diferencia = db.Column(db.Integer, nullable=False, default=0)
+    costeo_diferencia = db.Column(db.BigInteger, nullable=False, default=0)
 
     creado_en = db.Column(db.DateTime, server_default=db.func.now())
     actualizado_en = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now())
@@ -121,13 +121,18 @@ class ImportacionAsientoLinea(db.Model):
     tipo_doc = db.Column(db.String(30), nullable=True)
     n_doc = db.Column(db.String(30), nullable=True)
     cuenta = db.Column(db.String(120), nullable=True)
-    debe = db.Column(db.Integer, nullable=False, default=0)
-    haber = db.Column(db.Integer, nullable=False, default=0)
-    ecomex = db.Column(db.Integer, nullable=True)
-    dif = db.Column(db.Integer, nullable=True)
+    debe = db.Column(db.BigInteger, nullable=False, default=0)
+    haber = db.Column(db.BigInteger, nullable=False, default=0)
+    ecomex = db.Column(db.BigInteger, nullable=True)
+    dif = db.Column(db.BigInteger, nullable=True)
     descripcion = db.Column(db.String(150), nullable=True)
     cbte_linea = db.Column(db.String(30), nullable=True)
     n_cuenta = db.Column(db.String(30), nullable=True)
+    # Sólo la usan las tres primeras líneas del asiento de factura de agencia:
+    # el IVA sale del 19% de lo afecto, y una factura puede traer cargos que no
+    # lo llevan. Marcada, esa línea no entra en la base del IVA. Por omisión
+    # todo es afecto, que es como venía funcionando.
+    exenta = db.Column(db.Boolean, nullable=False, default=False)
 
     importacion = db.relationship("Importacion", back_populates="lineas")
 

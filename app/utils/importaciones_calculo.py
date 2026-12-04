@@ -140,6 +140,17 @@ CAMPOS_CALCULADOS = {
 }
 
 
+# En el asiento de factura de agencia, el IVA y el proveedor nacional se
+# calculan a partir de las demás líneas: marcarlos exentos no querría decir
+# nada. Todo lo otro es un cargo de la factura y puede serlo, incluidas las
+# líneas agregadas a mano, que no tienen rol.
+ROLES_CALCULADOS_FA = {"fa_iva", "fa_provnac"}
+
+
+def puede_ser_exenta(tipo, rol) -> bool:
+    return tipo == "factura_agencia" and rol not in ROLES_CALCULADOS_FA
+
+
 def es_campo_calculado(tipo, rol, campo):
     if tipo == "costeo" and campo == "dif":
         return True  # la diferencia por línea siempre se calcula, tenga rol o no
@@ -218,16 +229,26 @@ def recalcular(importacion):
     o al monto/fecha/PEI de la importación, antes de hacer commit.
     """
     # --- Asiento factura agencia: IVA CF = 19% de las 3 primeras líneas ---
-    fa_l1 = _por_rol(importacion, "factura_agencia", "fa_l1")
-    fa_l2 = _por_rol(importacion, "factura_agencia", "fa_l2")
-    fa_l3 = _por_rol(importacion, "factura_agencia", "fa_l3")
+    #
+    # Sólo de las afectas. Una factura de agencia puede traer cargos exentos
+    # —y hasta ser exenta entera—, y hasta ahora el 19% se cobraba igual sobre
+    # todo: el asiento quedaba con un IVA que la factura no tiene, y la línea
+    # no se podía corregir porque se calcula sola.
     fa_iva = _por_rol(importacion, "factura_agencia", "fa_iva")
     fa_provnac = _por_rol(importacion, "factura_agencia", "fa_provnac")
-    fa_base = sum(_num(l.debe) for l in (fa_l1, fa_l2, fa_l3) if l)
+    # Todos los cargos de la factura, no sólo los tres de la plantilla. Antes
+    # se sumaban fa_l1, fa_l2 y fa_l3 y nada más: una línea agregada a mano no
+    # pagaba IVA ni se le debía al proveedor, y el asiento quedaba descuadrado
+    # sin que nadie dijera por qué.
+    cargos = [l for l in importacion.lineas_de("factura_agencia")
+              if l.rol not in ROLES_CALCULADOS_FA]
+    fa_base = sum(_num(l.debe) for l in cargos if not l.exenta)
+    # Al proveedor nacional se le debe todo: lo afecto, lo exento y el IVA.
+    fa_total = sum(_num(l.debe) for l in cargos)
     if fa_iva:
         fa_iva.debe = _clp(fa_base * 0.19)
     if fa_provnac:
-        fa_provnac.haber = _clp(fa_base + _num(fa_iva.debe if fa_iva else 0))
+        fa_provnac.haber = _clp(fa_total + _num(fa_iva.debe if fa_iva else 0))
 
     # --- Asiento DIN: monto DIN (CLP) = USD × tipo de cambio; factura por recibir = DIN / 0.19 ---
     din_fpr = _por_rol(importacion, "din", "din_facturaporrecibir")

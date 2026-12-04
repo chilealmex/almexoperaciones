@@ -24,13 +24,24 @@ CONTADORES = {
     ("importaciones_inventario", "total_codigos"),
     ("tomas_inventario", "total_articulos"),
     ("tomas_inventario", "dif_costo"),
+    ("tomas_inventario", "dif_stock"),
+    ("tomas_inventario", "dif_unidad"),
     ("conciliacion_sii_libros", "n_dif_monto"),
+    ("conciliacion_sii_libros", "n_dif_datos"),
+    ("conciliacion_sii_libros", "n_mayor_dif"),
 }
 
 # Cómo se reconoce una columna de dinero por su nombre. Es una heurística, y a
 # propósito: una columna nueva que se llame "monto_algo" entra sola en esta
 # prueba sin que nadie se acuerde de agregarla a una lista.
-PALABRAS_DE_DINERO = ("clp", "monto", "valor", "costo", "total", "precio", "pagado")
+# "debe", "haber", "saldo" y "ecomex" se agregaron después: la primera versión
+# de esta lista no los tenía y dejó fuera los montos de los asientos de
+# importación, que son de los más grandes del sistema. Una heurística por
+# nombre se queda corta cada vez que aparece una palabra nueva; por eso la
+# lista peca de amplia y lo que no es plata se saca a mano en CONTADORES, que
+# es el error barato de los dos.
+PALABRAS_DE_DINERO = ("clp", "monto", "valor", "costo", "total", "precio", "pagado",
+                      "debe", "haber", "saldo", "ecomex", "dif")
 
 
 def _columnas_de_dinero():
@@ -70,7 +81,11 @@ def test_la_prueba_mira_las_columnas_que_fallaron(app):
 
     assert "costeo_importacion_documentos.valor_clp" in nombres
     assert "costeo_importacion_productos.costo_total_clp" in nombres
-    assert len(nombres) >= 30
+    # Los montos de los asientos de importación, que la primera versión de la
+    # heurística dejó fuera: son de los más grandes del sistema.
+    assert "importacion_asiento_lineas.debe" in nombres
+    assert "importacion_asiento_lineas.haber" in nombres
+    assert len(nombres) >= 38
 
 
 def test_un_monto_mayor_que_el_techo_se_guarda_entero(db, empresa):

@@ -35,7 +35,7 @@ class ProvisionIngreso(db.Model):
     obs = db.Column(db.String(255), nullable=True)
 
     # --- Se edita en pantalla ---
-    saldo = db.Column(db.Integer, nullable=False, default=0)
+    saldo = db.Column(db.BigInteger, nullable=False, default=0)
 
     creado_en = db.Column(db.DateTime, server_default=db.func.now())
     actualizado_en = db.Column(db.DateTime, server_default=db.func.now(), onupdate=db.func.now())
