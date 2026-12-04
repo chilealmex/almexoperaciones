@@ -1129,3 +1129,58 @@ def test_la_marca_no_se_guarda_en_una_linea_que_no_puede_ser_exenta(client, usua
 
     db.session.refresh(iva)
     assert iva.exenta is False
+
+
+def test_una_linea_agregada_a_mano_tambien_paga_iva_y_se_le_debe(db, empresa):
+    """Antes el cálculo miraba sólo fa_l1, fa_l2 y fa_l3.
+
+    Una cuarta línea agregada con "+ Agregar línea" no pagaba IVA ni se le
+    debía al proveedor nacional, y el asiento quedaba descuadrado sin que nadie
+    dijera por qué.
+    """
+    from app.models.importacion import ImportacionAsientoLinea
+
+    importacion = _crear_importacion(db, empresa)
+    importacion.linea_por_rol("factura_agencia", "fa_l1").debe = 100_000
+    extra = ImportacionAsientoLinea(importacion=importacion, tipo="factura_agencia",
+                                    orden=9, cuenta="EX. EN TRANSITO", debe=50_000)
+    db.session.add(extra)
+    db.session.flush()
+
+    calculo.recalcular(importacion)
+
+    assert importacion.linea_por_rol("factura_agencia", "fa_iva").debe == 28_500
+    assert importacion.linea_por_rol("factura_agencia", "fa_provnac").haber == 178_500
+
+
+def test_una_linea_agregada_a_mano_tambien_puede_ser_exenta(db, empresa):
+    from app.models.importacion import ImportacionAsientoLinea
+
+    importacion = _crear_importacion(db, empresa)
+    importacion.linea_por_rol("factura_agencia", "fa_l1").debe = 100_000
+    extra = ImportacionAsientoLinea(importacion=importacion, tipo="factura_agencia",
+                                    orden=9, cuenta="EX. EN TRANSITO", debe=50_000,
+                                    exenta=True)
+    db.session.add(extra)
+    db.session.flush()
+
+    calculo.recalcular(importacion)
+
+    assert importacion.linea_por_rol("factura_agencia", "fa_iva").debe == 19_000
+    assert importacion.linea_por_rol("factura_agencia", "fa_provnac").haber == 169_000
+    # Y la pantalla le ofrece el botón, aunque no tenga rol.
+    assert calculo.puede_ser_exenta("factura_agencia", None)
+
+
+def test_el_boton_de_exenta_se_ve_como_boton(client, usuario_admin, empresa, db):
+    """Lo que pidió la usuaria: un botón al lado de la línea, no una casilla."""
+    importacion = _crear_importacion(db, empresa)
+    linea = importacion.linea_por_rol("factura_agencia", "fa_l1")
+    login(client, "admin@test.cl")
+
+    cuerpo = client.get(f"/importaciones/detalle/{importacion.id}").get_data(as_text=True)
+
+    bloque = cuerpo[cuerpo.find(f"linea-{linea.id}-exenta") - 200:]
+    bloque = bloque[:600]
+    assert "btn-check" in bloque
+    assert "Exenta" in bloque

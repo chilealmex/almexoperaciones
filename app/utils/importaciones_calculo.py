@@ -140,14 +140,15 @@ CAMPOS_CALCULADOS = {
 }
 
 
-# Las líneas que pueden marcarse exentas: las tres de monto del asiento de
-# factura de agencia. El IVA y el proveedor nacional no, porque se calculan a
-# partir de ellas; marcarlos exentos no querría decir nada.
-ROLES_EXENTABLES = {"factura_agencia": {"fa_l1", "fa_l2", "fa_l3"}}
+# En el asiento de factura de agencia, el IVA y el proveedor nacional se
+# calculan a partir de las demás líneas: marcarlos exentos no querría decir
+# nada. Todo lo otro es un cargo de la factura y puede serlo, incluidas las
+# líneas agregadas a mano, que no tienen rol.
+ROLES_CALCULADOS_FA = {"fa_iva", "fa_provnac"}
 
 
 def puede_ser_exenta(tipo, rol) -> bool:
-    return rol in ROLES_EXENTABLES.get(tipo, ())
+    return tipo == "factura_agencia" and rol not in ROLES_CALCULADOS_FA
 
 
 def es_campo_calculado(tipo, rol, campo):
@@ -233,14 +234,17 @@ def recalcular(importacion):
     # —y hasta ser exenta entera—, y hasta ahora el 19% se cobraba igual sobre
     # todo: el asiento quedaba con un IVA que la factura no tiene, y la línea
     # no se podía corregir porque se calcula sola.
-    fa_l1 = _por_rol(importacion, "factura_agencia", "fa_l1")
-    fa_l2 = _por_rol(importacion, "factura_agencia", "fa_l2")
-    fa_l3 = _por_rol(importacion, "factura_agencia", "fa_l3")
     fa_iva = _por_rol(importacion, "factura_agencia", "fa_iva")
     fa_provnac = _por_rol(importacion, "factura_agencia", "fa_provnac")
-    fa_base = sum(_num(l.debe) for l in (fa_l1, fa_l2, fa_l3) if l and not l.exenta)
-    # El proveedor nacional se le debe todo: lo afecto, lo exento y el IVA.
-    fa_total = sum(_num(l.debe) for l in (fa_l1, fa_l2, fa_l3) if l)
+    # Todos los cargos de la factura, no sólo los tres de la plantilla. Antes
+    # se sumaban fa_l1, fa_l2 y fa_l3 y nada más: una línea agregada a mano no
+    # pagaba IVA ni se le debía al proveedor, y el asiento quedaba descuadrado
+    # sin que nadie dijera por qué.
+    cargos = [l for l in importacion.lineas_de("factura_agencia")
+              if l.rol not in ROLES_CALCULADOS_FA]
+    fa_base = sum(_num(l.debe) for l in cargos if not l.exenta)
+    # Al proveedor nacional se le debe todo: lo afecto, lo exento y el IVA.
+    fa_total = sum(_num(l.debe) for l in cargos)
     if fa_iva:
         fa_iva.debe = _clp(fa_base * 0.19)
     if fa_provnac:
